@@ -1,0 +1,18 @@
+export const COLORS = {
+  navy: '#1B365D',
+  navyLight: '#2A4A7F',
+  teal: '#0D9488',
+  tealSoft: '#CCFBF1',
+  amber: '#D97706',
+  amberSoft: '#FEF3C7',
+  green: '#16A34A',
+  greenSoft: '#DCFCE7',
+  red: '#DC2626',
+  redSoft: '#FEE2E2',
+  bg: '#F1F5F9',
+  card: '#FFFFFF',
+  border: '#E2E8F0',
+  text: '#0F172A',
+  textMuted: '#475569',
+  textLight: '#64748B',
+};
