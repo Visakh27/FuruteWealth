@@ -2,6 +2,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   Modal,
   ScrollView,
   StyleSheet,
@@ -16,14 +17,20 @@ import { useWealth } from '../context/WealthContext';
 import { formatINR } from '../engine/math';
 import type { MonthlyTrackerRow } from '../engine/types';
 import type { RootStackParamList } from '../navigation/types';
+import { fetchBudgetTrackerMonthlyExpense } from '../services/budgetTrackerBridge';
 import { COLORS } from '../theme/colors';
 
 const YEARS = [2027, 2028, 2029, 2030, 2031, 2032];
 
 export default function CashFlowScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { plan, monthlyOverrides, saveMonthlyOverride, applySipOverridesFromMonth } =
-    useWealth();
+  const {
+    assumptions,
+    plan,
+    monthlyOverrides,
+    saveMonthlyOverride,
+    applySipOverridesFromMonth,
+  } = useWealth();
   const [selectedYear, setSelectedYear] = useState<number>(2027);
   const [editingRow, setEditingRow] = useState<MonthlyTrackerRow | null>(null);
 
@@ -106,6 +113,28 @@ export default function CashFlowScreen() {
       applySipOverridesFromMonth(editingRow.monthKey, sipPatch);
     }
     setEditingRow(null);
+  };
+
+  const handlePullBudgetTracker = async () => {
+    if (!editingRow) return;
+    try {
+      const res = await fetchBudgetTrackerMonthlyExpense(
+        editingRow.year,
+        editingRow.monthIndex,
+      );
+      const spend = Math.round(res.totalExpense);
+      const withChitty = spend + assumptions.chittyInstalment;
+      setHouseholdInput(String(withChitty));
+      Alert.alert(
+        'Synced from Budget Tracker',
+        `Found ${res.expenseCount} expenses totaling ${formatINR(spend)} for ${editingRow.label}.\n\nFilled Household + Chitty (${formatINR(assumptions.chittyInstalment)}) = ${formatINR(withChitty)}.`,
+      );
+    } catch (err) {
+      Alert.alert(
+        'Budget Tracker Sync Failed',
+        err instanceof Error ? err.message : 'Could not reach Budget Tracker.',
+      );
+    }
   };
 
   return (
@@ -294,10 +323,18 @@ export default function CashFlowScreen() {
               onChangeText={setSalaryInput}
             />
 
-            <Text style={styles.inputLabel}>
-              Actual Household + Chitty (Plan:{' '}
-              {formatINR(editingRow?.householdPlusChitty ?? 0)})
-            </Text>
+            <View style={styles.householdHeaderRow}>
+              <Text style={[styles.inputLabel, { flex: 1 }]}>
+                Actual Household + Chitty (Plan:{' '}
+                {formatINR(editingRow?.householdPlusChitty ?? 0)})
+              </Text>
+              <TouchableOpacity
+                onPress={() => void handlePullBudgetTracker()}
+                style={styles.syncChip}
+              >
+                <Text style={styles.syncChipText}>Pull from Budget Tracker</Text>
+              </TouchableOpacity>
+            </View>
             <TextInput
               style={styles.input}
               keyboardType="numeric"
@@ -541,6 +578,23 @@ const styles = StyleSheet.create({
   },
   applyFutureTitle: { fontSize: 12, fontWeight: '700', color: COLORS.text },
   applyFutureSub: { fontSize: 11, color: COLORS.textLight, marginTop: 1 },
+  householdHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  syncChip: {
+    backgroundColor: COLORS.tealSoft,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  syncChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.teal,
+  },
   modalTitle: { fontSize: 17, fontWeight: '800', color: COLORS.navy },
   modalSub: { fontSize: 12, color: COLORS.textLight, marginTop: 2, marginBottom: 12 },
   statusToggleRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
