@@ -117,4 +117,14 @@ CREATE TABLE IF NOT EXISTS app_settings (
   value TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS custom_sips (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  goal_bucket TEXT NOT NULL,
+  monthly_amount REAL NOT NULL,
+  start_month TEXT NOT NULL,
+  end_month TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1
+);
 `;

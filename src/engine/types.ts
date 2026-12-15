@@ -68,6 +68,18 @@ export interface AssumptionsMap {
   npsLumpSumAt60Share: number;
 }
 
+export type CustomSipBucket = 'retirement' | 'car' | 'house' | 'emergency';
+
+export interface CustomSip {
+  id: string;
+  name: string;
+  goalBucket: CustomSipBucket;
+  monthlyAmount: number;
+  startMonth: string; // YYYY-MM
+  endMonth: string | null; // YYYY-MM or null for ongoing
+  isActive: boolean;
+}
+
 export interface MonthlyActualOverride {
   monthKey: string; // YYYY-MM
   status: 'Pending' | 'Done';
@@ -116,6 +128,7 @@ export interface MonthlyTrackerRow {
   nifty50Sip: number;
   smallCapSip: number;
   goldFofSip: number;
+  customSipsTotal: number;
   retirementMfBalance: number;
   totalOutflow: number;
   unallocatedBalance: number;
@@ -139,6 +152,7 @@ export interface MonthlyTrackerTotals {
   nifty50Sip: number;
   smallCapSip: number;
   goldFofSip: number;
+  customSipsTotal: number;
   totalOutflow: number;
   unallocatedBalance: number;
 }

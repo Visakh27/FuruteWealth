@@ -3,6 +3,7 @@ import type {
   ActionChecklistItem,
   AssumptionItem,
   AssumptionsMap,
+  CustomSip,
   DebtItem,
   InvestmentInstrument,
   MonthlyActualOverride,
@@ -47,6 +48,7 @@ export interface FullBackupPayload {
   investments: Record<string, unknown>[];
   property_due_diligence: Record<string, unknown>[];
   annual_reviews: Record<string, unknown>[];
+  custom_sips?: Record<string, unknown>[];
 }
 
 export class WealthRepository {
@@ -666,6 +668,138 @@ export class WealthRepository {
     );
   }
 
+  // --- Custom / New SIPs ---
+  async getCustomSips(): Promise<CustomSip[]> {
+    const rows = await this.db.all<{
+      id: string;
+      name: string;
+      goal_bucket: CustomSip['goalBucket'];
+      monthly_amount: number;
+      start_month: string;
+      end_month: string | null;
+      is_active: number;
+    }>('SELECT * FROM custom_sips ORDER BY start_month ASC');
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      goalBucket: r.goal_bucket,
+      monthlyAmount: r.monthly_amount,
+      startMonth: r.start_month,
+      endMonth: r.end_month,
+      isActive: r.is_active === 1,
+    }));
+  }
+
+  async addCustomSip(sip: Omit<CustomSip, 'id' | 'isActive'>): Promise<string> {
+    const id = `csip-${Date.now()}`;
+    await this.db.transaction(async () => {
+      await this.db.run(
+        `INSERT INTO custom_sips (id, name, goal_bucket, monthly_amount, start_month, end_month, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, 1)`,
+        [id, sip.name, sip.goalBucket, sip.monthlyAmount, sip.startMonth, sip.endMonth ?? null],
+      );
+      await this.logAudit('custom_sip', id, 'create', null, `${sip.name}: ₹${sip.monthlyAmount}/mo`);
+    });
+    return id;
+  }
+
+  async toggleCustomSip(id: string, isActive: boolean): Promise<void> {
+    await this.db.transaction(async () => {
+      await this.db.run('UPDATE custom_sips SET is_active = ? WHERE id = ?', [
+        isActive ? 1 : 0,
+        id,
+      ]);
+      await this.logAudit('custom_sip', id, 'is_active', null, String(isActive));
+    });
+  }
+
+  async deleteCustomSip(id: string): Promise<void> {
+    await this.db.transaction(async () => {
+      await this.db.run('DELETE FROM custom_sips WHERE id = ?', [id]);
+      await this.logAudit('custom_sip', id, 'delete', '1', '0');
+    });
+  }
+
+  async applySipOverridesFromMonth(
+    fromMonthKey: string,
+    patch: {
+      actualEmergencyTopUp?: number | null;
+      actualCarSip?: number | null;
+      actualHouseSip?: number | null;
+      actualHouseLiquidTopUp?: number | null;
+      actualNiftySip?: number | null;
+      actualSmallCapSip?: number | null;
+      actualGoldSip?: number | null;
+    },
+  ): Promise<void> {
+    const existing = await this.getMonthlyOverrides();
+    await this.db.transaction(async () => {
+      for (let year = 2027; year <= 2032; year++) {
+        for (let m = 1; m <= 12; m++) {
+          const mk = `${year}-${String(m).padStart(2, '0')}`;
+          if (mk < fromMonthKey) continue;
+          const prev = existing[mk];
+          await this.db.run(
+            `INSERT INTO monthly_entries (
+              month_key, status, is_actual_locked,
+              actual_salary, actual_household_chitty, actual_emis, actual_insurance_fund,
+              actual_emergency_topup, actual_liquid_withdrawal, actual_car_sip, actual_house_sip,
+              actual_stp, actual_house_liquid_topup, actual_nifty_sip, actual_smallcap_sip, actual_gold_sip,
+              actual_liquid_bal, actual_car_bal, actual_hybrid_bal, actual_house_liquid_bal, actual_ret_mf_bal, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(month_key) DO UPDATE SET
+              actual_emergency_topup = excluded.actual_emergency_topup,
+              actual_car_sip = excluded.actual_car_sip,
+              actual_house_sip = excluded.actual_house_sip,
+              actual_house_liquid_topup = excluded.actual_house_liquid_topup,
+              actual_nifty_sip = excluded.actual_nifty_sip,
+              actual_smallcap_sip = excluded.actual_smallcap_sip,
+              actual_gold_sip = excluded.actual_gold_sip`,
+            [
+              mk,
+              prev?.status ?? 'Pending',
+              prev?.isActualLocked ? 1 : 0,
+              prev?.actualSalary ?? null,
+              prev?.actualHouseholdChitty ?? null,
+              prev?.actualEmis ?? null,
+              prev?.actualInsuranceFund ?? null,
+              patch.actualEmergencyTopUp !== undefined
+                ? patch.actualEmergencyTopUp
+                : (prev?.actualEmergencyTopUp ?? null),
+              prev?.actualLiquidWithdrawal ?? null,
+              patch.actualCarSip !== undefined
+                ? patch.actualCarSip
+                : (prev?.actualCarSip ?? null),
+              patch.actualHouseSip !== undefined
+                ? patch.actualHouseSip
+                : (prev?.actualHouseSip ?? null),
+              prev?.actualStp ?? null,
+              patch.actualHouseLiquidTopUp !== undefined
+                ? patch.actualHouseLiquidTopUp
+                : (prev?.actualHouseLiquidTopUp ?? null),
+              patch.actualNiftySip !== undefined
+                ? patch.actualNiftySip
+                : (prev?.actualNiftySip ?? null),
+              patch.actualSmallCapSip !== undefined
+                ? patch.actualSmallCapSip
+                : (prev?.actualSmallCapSip ?? null),
+              patch.actualGoldSip !== undefined
+                ? patch.actualGoldSip
+                : (prev?.actualGoldSip ?? null),
+              prev?.actualLiquidBalance ?? null,
+              prev?.actualCarBalance ?? null,
+              prev?.actualHybridBalance ?? null,
+              prev?.actualHouseLiquidBalance ?? null,
+              prev?.actualRetMfBalance ?? null,
+              prev?.notes ?? null,
+            ],
+          );
+        }
+      }
+      await this.logAudit('monthly_entry', fromMonthKey, 'bulk_sip_update', null, JSON.stringify(patch));
+    });
+  }
+
   // --- Backup & Restore ---
   async exportBackupJson(): Promise<string> {
     const payload: FullBackupPayload = {
@@ -678,6 +812,7 @@ export class WealthRepository {
       investments: await this.db.all('SELECT * FROM investments'),
       property_due_diligence: await this.db.all('SELECT * FROM property_due_diligence'),
       annual_reviews: await this.db.all('SELECT * FROM annual_reviews'),
+      custom_sips: await this.db.all('SELECT * FROM custom_sips'),
     };
     return JSON.stringify(payload, null, 2);
   }
@@ -770,6 +905,14 @@ export class WealthRepository {
         await this.db.run(
           'UPDATE property_due_diligence SET status = ?, verified_date = ?, notes = ? WHERE id = ?',
           [prop.status, prop.verified_date, prop.notes, prop.id],
+        );
+      }
+      await this.db.run('DELETE FROM custom_sips');
+      for (const cs of payload.custom_sips ?? []) {
+        await this.db.run(
+          `INSERT INTO custom_sips (id, name, goal_bucket, monthly_amount, start_month, end_month, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [cs.id, cs.name, cs.goal_bucket, cs.monthly_amount, cs.start_month, cs.end_month, cs.is_active],
         );
       }
       await this.logAudit('system', 'backup', 'import', null, payload.exportedAt);

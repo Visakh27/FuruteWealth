@@ -6,6 +6,7 @@ import { calculateMonthlyTracker } from './monthlyTracker.ts';
 import { calculateRetirementEngine } from './retirementEngine.ts';
 import type {
   AssumptionsMap,
+  CustomSip,
   FullPlanProjection,
   MonthlyActualOverride,
 } from './types.ts';
@@ -22,9 +23,10 @@ export function calculateFullPlan(
   assumptions: AssumptionsMap = DEFAULT_ASSUMPTIONS,
   overridesByMonth: Record<string, MonthlyActualOverride> = {},
   houseOptions?: { isPlotPlusConstruction?: boolean; plotValueOnly?: number },
+  customSips: CustomSip[] = [],
 ): FullPlanProjection {
   const { rows: monthlyRows, totals: monthlyTotals, carGoal } =
-    calculateMonthlyTracker(assumptions, overridesByMonth);
+    calculateMonthlyTracker(assumptions, overridesByMonth, customSips);
 
   const dec2032Row = monthlyRows[monthlyRows.length - 1];
   const houseCashReadyDec2032 = dec2032Row?.houseLiquidBalance ?? 0;

@@ -2,6 +2,7 @@ import { calculateMonthlyPmt, compoundOneMonth, roundInr } from './math.ts';
 import type {
   AssumptionsMap,
   CarGoalCalculation,
+  CustomSip,
   MonthlyActualOverride,
   MonthlyTrackerRow,
   MonthlyTrackerTotals,
@@ -88,6 +89,7 @@ export interface MonthlyTrackerResult {
 export function calculateMonthlyTracker(
   assumptions: AssumptionsMap,
   overridesByMonth: Record<string, MonthlyActualOverride> = {},
+  customSips: CustomSip[] = [],
 ): MonthlyTrackerResult {
   const rows: MonthlyTrackerRow[] = [];
 
@@ -196,6 +198,23 @@ export function calculateMonthlyTracker(
       const smallCapSip = ov?.actualSmallCapSip ?? plannedSmallCap;
       const goldFofSip = ov?.actualGoldSip ?? plannedGold;
 
+      // Custom / newly added SIPs active in this month
+      let customRetSip = 0;
+      let customCarSip = 0;
+      let customHouseSip = 0;
+      let customEmergSip = 0;
+      for (const cs of customSips) {
+        if (!cs.isActive || cs.monthlyAmount <= 0) continue;
+        if (monthKey < cs.startMonth) continue;
+        if (cs.endMonth && monthKey > cs.endMonth) continue;
+        if (cs.goalBucket === 'retirement') customRetSip += cs.monthlyAmount;
+        else if (cs.goalBucket === 'car') customCarSip += cs.monthlyAmount;
+        else if (cs.goalBucket === 'house') customHouseSip += cs.monthlyAmount;
+        else if (cs.goalBucket === 'emergency') customEmergSip += cs.monthlyAmount;
+      }
+      const customSipsTotal =
+        customRetSip + customCarSip + customHouseSip + customEmergSip;
+
       // 7. Emergency / Liquid Top-up & Liquid Withdrawal
       let plannedEmergencyTopUp = 0;
       if (year === 2027 && monthIndex <= 7) {
@@ -261,11 +280,11 @@ export function calculateMonthlyTracker(
       const isJan2027 = year === 2027 && monthIndex === 1;
 
       const computedLiquid = isJan2027
-        ? emergencyLiquidTopUp - liquidFundWithdrawal
+        ? emergencyLiquidTopUp + customEmergSip - liquidFundWithdrawal
         : compoundOneMonth(
             prevLiquid,
             assumptions.liquidReturnRate,
-            emergencyLiquidTopUp - liquidFundWithdrawal,
+            emergencyLiquidTopUp + customEmergSip - liquidFundWithdrawal,
           );
       const estLiquidBalance = ov?.actualLiquidBalance ?? computedLiquid;
 
@@ -274,13 +293,13 @@ export function calculateMonthlyTracker(
         carFundAtDec2029 = compoundOneMonth(
           prevCar,
           assumptions.arbitrageReturnRate,
-          carSip,
+          carSip + customCarSip,
         );
         computedCar = 0; // Redeemed for car down payment
       } else if (year <= 2029) {
         computedCar = isJan2027
-          ? carSip
-          : compoundOneMonth(prevCar, assumptions.arbitrageReturnRate, carSip);
+          ? carSip + customCarSip
+          : compoundOneMonth(prevCar, assumptions.arbitrageReturnRate, carSip + customCarSip);
       }
       const carFundBalance = ov?.actualCarBalance ?? computedCar;
 
@@ -294,18 +313,18 @@ export function calculateMonthlyTracker(
       const consHybridBalance = ov?.actualHybridBalance ?? computedHybrid;
 
       const computedHouseLiquid = isJan2027
-        ? houseLiquidTopUp + stpHybridToHouseLiquid
+        ? houseLiquidTopUp + customHouseSip + stpHybridToHouseLiquid
         : compoundOneMonth(
             prevHouseLiquid,
             assumptions.liquidReturnRate,
-            houseLiquidTopUp + stpHybridToHouseLiquid,
+            houseLiquidTopUp + customHouseSip + stpHybridToHouseLiquid,
           );
       const houseLiquidBalance = ov?.actualHouseLiquidBalance ?? computedHouseLiquid;
 
       const computedRetMf = compoundOneMonth(
         prevRetMf,
         assumptions.retirementEquityGoldReturnRate,
-        nifty50Sip + smallCapSip + goldFofSip,
+        nifty50Sip + smallCapSip + goldFofSip + customRetSip,
       );
       const retirementMfBalance = ov?.actualRetMfBalance ?? computedRetMf;
 
@@ -319,7 +338,8 @@ export function calculateMonthlyTracker(
         houseLiquidTopUp +
         nifty50Sip +
         smallCapSip +
-        goldFofSip;
+        goldFofSip +
+        customSipsTotal;
       const unallocatedBalance = netSalary - totalOutflow;
 
       const hasActualOverride = Boolean(
@@ -374,6 +394,7 @@ export function calculateMonthlyTracker(
         nifty50Sip,
         smallCapSip,
         goldFofSip,
+        customSipsTotal,
         retirementMfBalance,
         totalOutflow,
         unallocatedBalance,
@@ -406,6 +427,7 @@ export function calculateMonthlyTracker(
       acc.nifty50Sip += r.nifty50Sip;
       acc.smallCapSip += r.smallCapSip;
       acc.goldFofSip += r.goldFofSip;
+      acc.customSipsTotal += r.customSipsTotal;
       acc.totalOutflow += r.totalOutflow;
       acc.unallocatedBalance += r.unallocatedBalance;
       return acc;
@@ -424,6 +446,7 @@ export function calculateMonthlyTracker(
       nifty50Sip: 0,
       smallCapSip: 0,
       goldFofSip: 0,
+      customSipsTotal: 0,
       totalOutflow: 0,
       unallocatedBalance: 0,
     },

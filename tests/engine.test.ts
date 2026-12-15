@@ -210,3 +210,22 @@ test('Plot + Self-Construction mode & Stress Test levers match PDF guidance', ()
     retire55.readiness.assetsProjectedDecBeforeRetire - 55345532 > 7000000,
   );
 });
+
+test('Custom SIPs & mid-way SIP stop affect target buckets and cash-flow totals', () => {
+  const customPlan = calculateFullPlan(DEFAULT_ASSUMPTIONS, {}, undefined, [
+    {
+      id: 'csip-1',
+      name: 'Parag Parikh Flexi Cap Direct',
+      goalBucket: 'retirement',
+      monthlyAmount: 5000,
+      startMonth: '2027-08',
+      endMonth: '2027-12',
+      isActive: true,
+    },
+  ]);
+  const aug2027 = customPlan.monthlyRows.find((r) => r.monthKey === '2027-08')!;
+  const jan2028 = customPlan.monthlyRows.find((r) => r.monthKey === '2028-01')!;
+  assert.equal(aug2027.customSipsTotal, 5000);
+  assert.equal(aug2027.retirementMfBalance, 271656 + 5000);
+  assert.equal(jan2028.customSipsTotal, 0);
+});

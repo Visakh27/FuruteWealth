@@ -5,6 +5,7 @@ import {
   Modal,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -21,7 +22,8 @@ const YEARS = [2027, 2028, 2029, 2030, 2031, 2032];
 
 export default function CashFlowScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { plan, monthlyOverrides, saveMonthlyOverride } = useWealth();
+  const { plan, monthlyOverrides, saveMonthlyOverride, applySipOverridesFromMonth } =
+    useWealth();
   const [selectedYear, setSelectedYear] = useState<number>(2027);
   const [editingRow, setEditingRow] = useState<MonthlyTrackerRow | null>(null);
 
@@ -29,6 +31,13 @@ export default function CashFlowScreen() {
   const [householdInput, setHouseholdInput] = useState('');
   const [liquidBalInput, setLiquidBalInput] = useState('');
   const [retMfBalInput, setRetMfBalInput] = useState('');
+  const [niftySipInput, setNiftySipInput] = useState('');
+  const [smallCapSipInput, setSmallCapSipInput] = useState('');
+  const [goldSipInput, setGoldSipInput] = useState('');
+  const [carSipInput, setCarSipInput] = useState('');
+  const [houseSipInput, setHouseSipInput] = useState('');
+  const [emergTopUpInput, setEmergTopUpInput] = useState('');
+  const [applyToFuture, setApplyToFuture] = useState(false);
   const [notesInput, setNotesInput] = useState('');
   const [statusInput, setStatusInput] = useState<'Pending' | 'Done'>('Pending');
 
@@ -50,6 +59,17 @@ export default function CashFlowScreen() {
     setRetMfBalInput(
       ov?.actualRetMfBalance != null ? String(ov.actualRetMfBalance) : '',
     );
+    setNiftySipInput(ov?.actualNiftySip != null ? String(ov.actualNiftySip) : '');
+    setSmallCapSipInput(
+      ov?.actualSmallCapSip != null ? String(ov.actualSmallCapSip) : '',
+    );
+    setGoldSipInput(ov?.actualGoldSip != null ? String(ov.actualGoldSip) : '');
+    setCarSipInput(ov?.actualCarSip != null ? String(ov.actualCarSip) : '');
+    setHouseSipInput(ov?.actualHouseSip != null ? String(ov.actualHouseSip) : '');
+    setEmergTopUpInput(
+      ov?.actualEmergencyTopUp != null ? String(ov.actualEmergencyTopUp) : '',
+    );
+    setApplyToFuture(false);
     setNotesInput(ov?.notes ?? row.notes ?? '');
     setStatusInput(row.status);
   };
@@ -62,6 +82,14 @@ export default function CashFlowScreen() {
       const num = Number(trimmed);
       return Number.isFinite(num) ? num : null;
     };
+    const sipPatch = {
+      actualNiftySip: parseOpt(niftySipInput),
+      actualSmallCapSip: parseOpt(smallCapSipInput),
+      actualGoldSip: parseOpt(goldSipInput),
+      actualCarSip: parseOpt(carSipInput),
+      actualHouseSip: parseOpt(houseSipInput),
+      actualEmergencyTopUp: parseOpt(emergTopUpInput),
+    };
     const existing = monthlyOverrides[editingRow.monthKey];
     saveMonthlyOverride({
       ...existing,
@@ -71,8 +99,12 @@ export default function CashFlowScreen() {
       actualHouseholdChitty: parseOpt(householdInput),
       actualLiquidBalance: parseOpt(liquidBalInput),
       actualRetMfBalance: parseOpt(retMfBalInput),
+      ...sipPatch,
       notes: notesInput,
     });
+    if (applyToFuture) {
+      applySipOverridesFromMonth(editingRow.monthKey, sipPatch);
+    }
     setEditingRow(null);
   };
 
@@ -96,6 +128,12 @@ export default function CashFlowScreen() {
             );
           })}
         </ScrollView>
+        <TouchableOpacity
+          onPress={() => navigation.navigate('Investments')}
+          style={[styles.debtChip, { backgroundColor: COLORS.tealSoft, marginRight: 6 }]}
+        >
+          <Text style={[styles.debtChipText, { color: COLORS.teal }]}>+ New SIP</Text>
+        </TouchableOpacity>
         <TouchableOpacity
           onPress={() => navigation.navigate('Debts')}
           style={styles.debtChip}
@@ -178,6 +216,11 @@ export default function CashFlowScreen() {
                 </View>
               </View>
 
+              {row.customSipsTotal > 0 ? (
+                <Text style={[styles.noteText, { color: COLORS.teal, fontWeight: '700' }]}>
+                  Custom SIPs active: {formatINR(row.customSipsTotal)}/mo
+                </Text>
+              ) : null}
               {row.notes ? (
                 <Text style={styles.noteText} numberOfLines={2}>
                   {row.notes}
@@ -207,12 +250,15 @@ export default function CashFlowScreen() {
       {/* Edit Actuals Modal */}
       <Modal visible={Boolean(editingRow)} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
+          <ScrollView
+            style={styles.modalScroll}
+            contentContainerStyle={styles.modalSheet}
+          >
             <Text style={styles.modalTitle}>
-              {editingRow?.label} — Record Actuals
+              {editingRow?.label} — Record Actuals & SIPs
             </Text>
             <Text style={styles.modalSub}>
-              Leave blank to use baseline projection. Actual closing balances cascade forward.
+              Leave blank to use baseline plan. Enter 0 on any SIP to stop it.
             </Text>
 
             <View style={styles.statusToggleRow}>
@@ -260,6 +306,103 @@ export default function CashFlowScreen() {
               onChangeText={setHouseholdInput}
             />
 
+            <Text style={styles.sectionMini}>SIP Overrides (Enter 0 to stop)</Text>
+            <View style={styles.twoCol}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inputLabel}>
+                  Nifty 50 ({formatINR(editingRow?.nifty50Sip ?? 0)})
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  placeholder="Plan"
+                  value={niftySipInput}
+                  onChangeText={setNiftySipInput}
+                />
+              </View>
+              <View style={{ width: 8 }} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inputLabel}>
+                  Small Cap ({formatINR(editingRow?.smallCapSip ?? 0)})
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  placeholder="Plan"
+                  value={smallCapSipInput}
+                  onChangeText={setSmallCapSipInput}
+                />
+              </View>
+            </View>
+
+            <View style={styles.twoCol}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inputLabel}>
+                  Gold FoF ({formatINR(editingRow?.goldFofSip ?? 0)})
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  placeholder="Plan"
+                  value={goldSipInput}
+                  onChangeText={setGoldSipInput}
+                />
+              </View>
+              <View style={{ width: 8 }} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inputLabel}>
+                  Car Arbitrage ({formatINR(editingRow?.carSip ?? 0)})
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  placeholder="Plan"
+                  value={carSipInput}
+                  onChangeText={setCarSipInput}
+                />
+              </View>
+            </View>
+
+            <View style={styles.twoCol}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inputLabel}>
+                  House Hybrid ({formatINR(editingRow?.houseHybridSip ?? 0)})
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  placeholder="Plan"
+                  value={houseSipInput}
+                  onChangeText={setHouseSipInput}
+                />
+              </View>
+              <View style={{ width: 8 }} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inputLabel}>
+                  Emergency ({formatINR(editingRow?.emergencyLiquidTopUp ?? 0)})
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  placeholder="Plan"
+                  value={emergTopUpInput}
+                  onChangeText={setEmergTopUpInput}
+                />
+              </View>
+            </View>
+
+            <View style={styles.applyFutureRow}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={styles.applyFutureTitle}>
+                  Apply SIP changes from {editingRow?.label} onward
+                </Text>
+                <Text style={styles.applyFutureSub}>
+                  Updates all remaining months through Dec 2032
+                </Text>
+              </View>
+              <Switch value={applyToFuture} onValueChange={setApplyToFuture} />
+            </View>
+
             <Text style={styles.inputLabel}>
               Actual Closing Liquid Balance (Plan:{' '}
               {formatINR(editingRow?.estLiquidBalance ?? 0)})
@@ -286,7 +429,7 @@ export default function CashFlowScreen() {
 
             <Text style={styles.inputLabel}>Notes / Milestones</Text>
             <TextInput
-              style={[styles.input, { height: 56 }]}
+              style={[styles.input, { height: 52 }]}
               multiline
               value={notesInput}
               onChangeText={setNotesInput}
@@ -306,7 +449,7 @@ export default function CashFlowScreen() {
                 style={{ flex: 1 }}
               />
             </View>
-          </View>
+          </ScrollView>
         </View>
       </Modal>
     </View>
@@ -369,12 +512,35 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(15, 23, 42, 0.5)',
     justifyContent: 'flex-end',
   },
+  modalScroll: {
+    maxHeight: '88%',
+  },
   modalSheet: {
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 18,
+    paddingBottom: 28,
   },
+  sectionMini: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.navy,
+    marginTop: 12,
+    marginBottom: 2,
+  },
+  twoCol: { flexDirection: 'row' },
+  applyFutureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.bg,
+    padding: 10,
+    borderRadius: 10,
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  applyFutureTitle: { fontSize: 12, fontWeight: '700', color: COLORS.text },
+  applyFutureSub: { fontSize: 11, color: COLORS.textLight, marginTop: 1 },
   modalTitle: { fontSize: 17, fontWeight: '800', color: COLORS.navy },
   modalSub: { fontSize: 12, color: COLORS.textLight, marginTop: 2, marginBottom: 12 },
   statusToggleRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },

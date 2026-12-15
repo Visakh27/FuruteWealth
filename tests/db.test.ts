@@ -103,4 +103,22 @@ test('SQLite repository persists mutations, audit logs, and backup/restore round
   assert.equal(await repo.getSetting('biometric_lock_enabled', 'true'), 'true');
   await repo.setSetting('biometric_lock_enabled', 'false');
   assert.equal(await repo.getSetting('biometric_lock_enabled', 'true'), 'false');
+
+  // Custom SIPs & bulk mid-way SIP override
+  const csipId = await repo.addCustomSip({
+    name: 'Nifty Next 50 Direct',
+    goalBucket: 'retirement',
+    monthlyAmount: 3000,
+    startMonth: '2028-01',
+    endMonth: null,
+  });
+  assert.equal((await repo.getCustomSips()).length, 1);
+  await repo.toggleCustomSip(csipId, false);
+  assert.equal((await repo.getCustomSips())[0].isActive, false);
+
+  await repo.applySipOverridesFromMonth('2028-06', { actualSmallCapSip: 0 });
+  const ovs = await repo.getMonthlyOverrides();
+  assert.equal(ovs['2028-05']?.actualSmallCapSip, undefined);
+  assert.equal(ovs['2028-06']?.actualSmallCapSip, 0);
+  assert.equal(ovs['2032-12']?.actualSmallCapSip, 0);
 });

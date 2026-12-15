@@ -7,6 +7,7 @@ import {
   type ActionChecklistItem,
   type AssumptionItem,
   type AssumptionsMap,
+  type CustomSip,
   type DebtItem,
   type FullPlanProjection,
   type InvestmentInstrument,
@@ -27,12 +28,28 @@ interface WealthContextValue {
   propertyChecks: PropertyCheckItem[];
   annualReviews: AnnualReviewRecord[];
   auditLogs: AuditLogEntry[];
+  customSips: CustomSip[];
   biometricLockEnabled: boolean;
   plan: FullPlanProjection;
   setBiometricLockEnabled: (enabled: boolean) => void;
   updateAssumption: (key: keyof AssumptionsMap, value: number) => void;
   resetAssumptions: () => void;
   saveMonthlyOverride: (ov: MonthlyActualOverride) => void;
+  applySipOverridesFromMonth: (
+    fromMonthKey: string,
+    patch: {
+      actualEmergencyTopUp?: number | null;
+      actualCarSip?: number | null;
+      actualHouseSip?: number | null;
+      actualHouseLiquidTopUp?: number | null;
+      actualNiftySip?: number | null;
+      actualSmallCapSip?: number | null;
+      actualGoldSip?: number | null;
+    },
+  ) => void;
+  addCustomSip: (sip: Omit<CustomSip, 'id' | 'isActive'>) => void;
+  toggleCustomSip: (id: string, isActive: boolean) => void;
+  deleteCustomSip: (id: string) => void;
   updateDebtStatus: (id: string, status: DebtItem['status'], nocCollected: boolean) => void;
   updateActionStatus: (id: string, status: ActionChecklistItem['status'], remarks?: string) => void;
   toggleActionReminder: (id: string, enabled: boolean) => void;
@@ -76,10 +93,11 @@ export function WealthProvider({ children }: { children: React.ReactNode }) {
   const [propertyChecks, setPropertyChecks] = useState<PropertyCheckItem[]>([]);
   const [annualReviews, setAnnualReviews] = useState<AnnualReviewRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [customSips, setCustomSips] = useState<CustomSip[]>([]);
   const [biometricLockEnabled, setBiometricLockState] = useState(true);
 
   const reloadFromRepo = useCallback(async (r: WealthRepository) => {
-    const [aMap, aItems, mOv, dList, actList, invList, propList, revList, logs, bioSetting] =
+    const [aMap, aItems, mOv, dList, actList, invList, propList, revList, logs, cSips, bioSetting] =
       await Promise.all([
         r.getAssumptionsMap(),
         r.getAssumptionItems(),
@@ -90,6 +108,7 @@ export function WealthProvider({ children }: { children: React.ReactNode }) {
         r.getPropertyChecks(),
         r.getAnnualReviews(),
         r.getAuditLogs(40),
+        r.getCustomSips(),
         r.getSetting('biometric_lock_enabled', 'true'),
       ]);
     setAssumptions(aMap);
@@ -101,6 +120,7 @@ export function WealthProvider({ children }: { children: React.ReactNode }) {
     setPropertyChecks(propList);
     setAnnualReviews(revList);
     setAuditLogs(logs);
+    setCustomSips(cSips);
     setBiometricLockState(bioSetting === 'true');
   }, []);
 
@@ -119,8 +139,8 @@ export function WealthProvider({ children }: { children: React.ReactNode }) {
   }, [reloadFromRepo]);
 
   const plan = useMemo(
-    () => calculateFullPlan(assumptions, monthlyOverrides),
-    [assumptions, monthlyOverrides],
+    () => calculateFullPlan(assumptions, monthlyOverrides, undefined, customSips),
+    [assumptions, monthlyOverrides, customSips],
   );
 
   const updateAssumption = useCallback(
@@ -140,6 +160,51 @@ export function WealthProvider({ children }: { children: React.ReactNode }) {
     (ov: MonthlyActualOverride) => {
       if (!repo) return;
       void repo.upsertMonthlyOverride(ov).then(() => reloadFromRepo(repo));
+    },
+    [repo, reloadFromRepo],
+  );
+
+  const applySipOverridesFromMonth = useCallback(
+    (
+      fromMonthKey: string,
+      patch: {
+        actualEmergencyTopUp?: number | null;
+        actualCarSip?: number | null;
+        actualHouseSip?: number | null;
+        actualHouseLiquidTopUp?: number | null;
+        actualNiftySip?: number | null;
+        actualSmallCapSip?: number | null;
+        actualGoldSip?: number | null;
+      },
+    ) => {
+      if (!repo) return;
+      void repo
+        .applySipOverridesFromMonth(fromMonthKey, patch)
+        .then(() => reloadFromRepo(repo));
+    },
+    [repo, reloadFromRepo],
+  );
+
+  const addCustomSip = useCallback(
+    (sip: Omit<CustomSip, 'id' | 'isActive'>) => {
+      if (!repo) return;
+      void repo.addCustomSip(sip).then(() => reloadFromRepo(repo));
+    },
+    [repo, reloadFromRepo],
+  );
+
+  const toggleCustomSip = useCallback(
+    (id: string, isActive: boolean) => {
+      if (!repo) return;
+      void repo.toggleCustomSip(id, isActive).then(() => reloadFromRepo(repo));
+    },
+    [repo, reloadFromRepo],
+  );
+
+  const deleteCustomSip = useCallback(
+    (id: string) => {
+      if (!repo) return;
+      void repo.deleteCustomSip(id).then(() => reloadFromRepo(repo));
     },
     [repo, reloadFromRepo],
   );
@@ -258,12 +323,17 @@ export function WealthProvider({ children }: { children: React.ReactNode }) {
         propertyChecks,
         annualReviews,
         auditLogs,
+        customSips,
         biometricLockEnabled,
         plan,
         setBiometricLockEnabled,
         updateAssumption,
         resetAssumptions,
         saveMonthlyOverride,
+        applySipOverridesFromMonth,
+        addCustomSip,
+        toggleCustomSip,
+        deleteCustomSip,
         updateDebtStatus,
         updateActionStatus,
         toggleActionReminder,
